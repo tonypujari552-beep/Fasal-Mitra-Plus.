@@ -1,81 +1,114 @@
 
 # 🌱 Fasal Mitra Pro
 
-AI-powered multilingual agricultural assistant.
+AI-powered multilingual agricultural assistant for farmers.
 
 ## Features
 
-- AI-powered crop assistance
+- AI-powered agricultural assistance
 - Crop disease image analysis
-- Camera and gallery support (frontend integration required)
+- Camera and gallery image upload
 - Multilingual farmer support
 - Hindi, English, Kannada and other languages
-- Gemini AI integration
-- Express.js backend
-- Secure server-side API key
+- Google Gemini AI integration
+- Secure server-side API key handling
+- Responsive web interface
 - Render deployment support
 
-## Technology
+## Technology Stack
 
-- Node.js 22
+- Node.js 22+
 - Express.js
 - Google Gemini API
 - HTML, CSS and JavaScript
 - Render
 
+## Project Structure
+
+```text
+Fasal-Mitra-Pro/
+├── public/
+│   └── index.html
+├── server.js
+├── package.json
+├── render.yaml
+├── .env.example
+├── .gitignore
+├── .npmrc
+├── .nvmrc
+└── README.md
+```
+
 ## Installation
 
 Clone the repository:
 
-    git clone YOUR_GITHUB_REPOSITORY_URL
+```bash
+git clone YOUR_GITHUB_REPOSITORY_URL
+```
 
-Open project directory:
+Open the project:
 
-    cd Fasal-Mitra-Pro
+```bash
+cd Fasal-Mitra-Pro
+```
 
 Install dependencies:
 
-    npm install
+```bash
+npm install
+```
 
-Create a .env file using .env.example.
+Create a `.env` file using `.env.example`.
 
 Add your Gemini API key:
 
-    GEMINI_API_KEY=your_actual_api_key
+```env
+GEMINI_API_KEY=your_actual_api_key
+```
 
-Start server:
+Start the application:
 
-    npm start
+```bash
+npm start
+```
 
-Open:
+Open in your browser:
 
-    http://localhost:3000
+```text
+http://localhost:3000
+```
 
 ## API Endpoints
 
-GET /api/health
-
-POST /api/chat
-
-POST /api/analyze
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /api/health | Server health |
+| POST | /api/chat | AI chat |
+| POST | /api/analyze | Crop image analysis |
 
 ## Deployment
 
 1. Push the project to GitHub.
 2. Connect the repository to Render.
-3. Select Web Service.
-4. Add GEMINI_API_KEY in Environment Variables.
-5. Deploy the service.
+3. Create a Web Service.
+4. Add `GEMINI_API_KEY` in Environment Variables.
+5. Deploy the application.
+6. Test `/api/health`.
 
 ## Security
 
-Never publish your actual API key.
+- Never upload your actual API key.
+- Keep `.env` private.
+- Store API keys in Render Environment Variables.
+- Do not expose API credentials in frontend code.
 
 ## Disclaimer
 
 AI-generated agricultural suggestions are informational.
-Confirm important crop disease and pesticide decisions
-with a qualified agricultural expert.
+Image-based disease identification is not guaranteed.
+Consult a qualified agricultural expert before important
+pesticide or chemical treatment decisions.
 
 ## Project
 
