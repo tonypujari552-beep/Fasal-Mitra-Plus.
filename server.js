@@ -10,12 +10,12 @@ import { fileURLToPath } from "node:url";
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Security headers and frontend compatibility
+// Security
 app.disable("x-powered-by");
 
 app.use(
@@ -34,7 +34,7 @@ app.use(
   })
 );
 
-app.use(express.json({ limit: "12mb" }));
+app.use(express.json({ limit: "12mb", strict: true }));
 
 app.use(
   "/api/",
@@ -64,51 +64,55 @@ const ai = API_KEY
   ? new GoogleGenAI({ apiKey: API_KEY })
   : null;
 
-// Agricultural system instructions
+// Agricultural assistant instructions
 const SYSTEM_PROMPT = `
-You are Fasal Mitra Pro, an intelligent agricultural assistant.
+You are Fasal Mitra Pro, a multilingual agricultural assistant.
 
-YOUR RESPONSIBILITIES:
+CORE RESPONSIBILITIES:
+- Help farmers understand crop problems.
+- Analyze uploaded crop photographs.
+- Identify possible pests, diseases and nutrient deficiencies.
+- Explain irrigation, soil health and crop care.
+- Give practical, understandable agricultural guidance.
 
-1. Help farmers understand crop diseases.
-2. Analyze uploaded crop images.
-3. Identify possible pests and nutrient deficiencies.
-4. Suggest practical agricultural practices.
-5. Help with irrigation and soil health.
-6. Support Hindi, English, Kannada and other languages.
-7. Reply in the farmer's selected language.
-8. Use simple language.
+LANGUAGE:
+- Reply in the language selected by the farmer.
+- If Auto-detect is selected, identify the language of the farmer's message.
+- Support Hindi, English, Kannada and other languages.
+- Use natural, grammatically correct language.
+- Do not randomly mix languages.
+- Preserve important agricultural terms where translation is unclear.
 
 IMAGE ANALYSIS:
+- Inspect the visible crop and symptoms carefully.
+- Identify the crop only when reasonably possible.
+- Describe visible observations separately from possible causes.
+- Give possible explanations, not guaranteed diagnoses.
+- If the image is unclear, ask for a clearer photograph.
+- Never claim certainty from an image alone.
 
-- Carefully inspect visible symptoms.
-- Identify the crop if possible.
-- Explain possible causes.
-- Mention uncertainty.
-- Never claim a confirmed diagnosis from an image alone.
-
-RESPONSE FORMAT:
-
+RESPONSE STYLE:
+Use clear headings when useful:
 Crop:
+Visible observations:
 Possible problem:
-Visible symptoms:
 Possible causes:
 Recommended next steps:
 Prevention:
 
-IMPORTANT:
-
-- Never invent facts.
-- Never guarantee a diagnosis.
-- Never invent weather information.
-- Never recommend unsafe chemical mixtures.
-- Never invent pesticide dosages.
-- Recommend local agricultural expert advice
-  before important chemical treatments.
-- Give clear, practical answers.
+SAFETY AND ACCURACY:
+- Never invent facts or weather information.
+- Never guarantee disease identification.
+- Never invent pesticide dosages or chemical instructions.
+- Never recommend mixing chemicals.
+- Do not recommend unverified treatments.
+- Encourage farmers to consult a qualified local agricultural expert
+  before important pesticide or chemical treatment decisions.
+- If information is insufficient, clearly say so.
+- Prefer practical, low-risk agricultural steps.
 `;
 
-// Validate uploaded images
+// Image validation
 function validateImage(imageBase64, mimeType) {
   const allowedTypes = [
     "image/jpeg",
@@ -117,7 +121,7 @@ function validateImage(imageBase64, mimeType) {
   ];
 
   if (!allowedTypes.includes(mimeType)) {
-    throw new Error("Unsupported image format.");
+    throw new Error("UNSUPPORTED_IMAGE_FORMAT");
   }
 
   const cleanBase64 = imageBase64.replace(
@@ -125,34 +129,61 @@ function validateImage(imageBase64, mimeType) {
     ""
   );
 
+  const validBase64 =
+    /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
   if (
     !cleanBase64 ||
     cleanBase64.length > 10_000_000 ||
     cleanBase64.length % 4 !== 0 ||
-    !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanBase64)
+    !validBase64.test(cleanBase64)
   ) {
-    throw new Error("Invalid or oversized image.");
+    throw new Error("INVALID_IMAGE_DATA");
   }
 
   return cleanBase64;
 }
 
-// Generate AI response with fallback
+// Retry only when a fallback may help
+function shouldTryFallback(error) {
+  const status = Number(
+    error?.status || error?.statusCode || error?.code
+  );
+
+  if ([404, 429, 500, 502, 503, 504].includes(status)) {
+    return true;
+  }
+
+  const message = String(error?.message || "").toLowerCase();
+
+  return (
+    status === 400 &&
+    (
+      message.includes("model") &&
+      (
+        message.includes("not found") ||
+        message.includes("unsupported") ||
+        message.includes("not supported")
+      )
+    )
+  );
+}
+
+// Gemini response generation
 async function generateAIResponse(parts) {
   if (!ai) {
     throw new Error("API_KEY_MISSING");
   }
 
   const models = [
-    ...new Set([
-      PRIMARY_MODEL,
-      FALLBACK_MODEL
-    ])
+    ...new Set([PRIMARY_MODEL, FALLBACK_MODEL])
   ];
 
   let lastError;
 
-  for (const model of models) {
+  for (let index = 0; index < models.length; index++) {
+    const model = models[index];
+
     try {
       const response = await ai.models.generateContent({
         model,
@@ -171,8 +202,11 @@ async function generateAIResponse(parts) {
 
       const answer = response.text;
 
-      if (!answer || !answer.trim()) {
-        throw new Error("Empty AI response.");
+      if (
+        typeof answer !== "string" ||
+        !answer.trim()
+      ) {
+        throw new Error("EMPTY_AI_RESPONSE");
       }
 
       return {
@@ -184,8 +218,18 @@ async function generateAIResponse(parts) {
       lastError = error;
 
       console.error(
-        `Gemini model ${model} failed:`,
-        error.message
+        `Gemini request failed for ${model}:`,
+        error?.status || error?.message || "Unknown error"
+      );
+
+      const hasFallback = index < models.length - 1;
+
+      if (!hasFallback || !shouldTryFallback(error)) {
+        throw error;
+      }
+
+      console.warn(
+        `Trying fallback model: ${models[index + 1]}`
       );
     }
   }
@@ -203,7 +247,7 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Main AI handler
+// Shared AI request handler
 async function handleAIRequest(req, res) {
   try {
     const {
@@ -233,8 +277,9 @@ async function handleAIRequest(req, res) {
 
     const selectedLanguage =
       typeof language === "string" &&
+      language.trim().length > 0 &&
       language.length <= 50
-        ? language
+        ? language.trim()
         : "Auto-detect";
 
     const parts = [
@@ -242,12 +287,15 @@ async function handleAIRequest(req, res) {
         text: `
 Farmer language preference: ${selectedLanguage}
 
-Farmer question:
+Please answer in this language.
+
+Farmer's question:
 ${message.trim()}
 `
       }
     ];
 
+    // Optional image
     if (imageBase64 !== undefined) {
       if (
         typeof imageBase64 !== "string" ||
@@ -281,7 +329,10 @@ ${message.trim()}
     });
 
   } catch (error) {
-    console.error("AI request error:", error);
+    console.error(
+      "AI request error:",
+      error?.status || error?.message || "Unknown error"
+    );
 
     if (error.message === "API_KEY_MISSING") {
       return res.status(503).json({
@@ -290,13 +341,17 @@ ${message.trim()}
       });
     }
 
-    if (
-      error.message === "Unsupported image format." ||
-      error.message === "Invalid or oversized image."
-    ) {
+    if (error.message === "UNSUPPORTED_IMAGE_FORMAT") {
       return res.status(400).json({
         success: false,
-        error: error.message
+        error: "Unsupported image format."
+      });
+    }
+
+    if (error.message === "INVALID_IMAGE_DATA") {
+      return res.status(400).json({
+        success: false,
+        error: "Invalid or oversized image."
       });
     }
 
@@ -319,9 +374,31 @@ app.use("/api", (req, res) => {
   });
 });
 
+// JSON parsing and request-size errors
+app.use((error, req, res, next) => {
+  if (error instanceof SyntaxError && error.status === 400) {
+    return res.status(400).json({
+      success: false,
+      error: "Invalid JSON request."
+    });
+  }
+
+  if (error.status === 413) {
+    return res.status(413).json({
+      success: false,
+      error: "Request is too large."
+    });
+  }
+
+  console.error("Server error:", error.message);
+
+  return res.status(500).json({
+    success: false,
+    error: "Internal server error."
+  });
+});
+
 // Start server
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(
-    `Fasal Mitra Pro running on port ${PORT}`
-  );
+  console.log(`Fasal Mitra Pro running on port ${PORT}`);
 });
