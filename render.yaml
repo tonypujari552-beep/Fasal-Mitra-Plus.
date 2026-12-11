@@ -15,4 +15,4 @@ services:
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
       - key: GEMINI_FALLBACK_MODEL
-        sync: false
+        value: gemini-3.5-flash-lite
