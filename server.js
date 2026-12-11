@@ -15,9 +15,25 @@ const PORT = process.env.PORT || 3000;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Security headers and frontend compatibility
 app.disable("x-powered-by");
 
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:", "blob:"],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+        upgradeInsecureRequests: null
+      }
+    }
+  })
+);
+
 app.use(express.json({ limit: "12mb" }));
 
 app.use(
@@ -32,6 +48,7 @@ app.use(
 
 app.use(express.static(path.join(__dirname, "public")));
 
+// Gemini configuration
 const API_KEY =
   process.env.GEMINI_API_KEY ||
   process.env.GOOGLE_API_KEY;
@@ -40,35 +57,35 @@ const PRIMARY_MODEL =
   process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
 const FALLBACK_MODEL =
-  process.env.GEMINI_FALLBACK_MODEL || "";
+  process.env.GEMINI_FALLBACK_MODEL ||
+  "gemini-3.5-flash-lite";
 
 const ai = API_KEY
   ? new GoogleGenAI({ apiKey: API_KEY })
   : null;
 
+// Agricultural system instructions
 const SYSTEM_PROMPT = `
 You are Fasal Mitra Pro, an intelligent agricultural assistant.
 
 YOUR RESPONSIBILITIES:
 
-1. Help farmers understand crop diseases and plant health.
-2. Analyze uploaded crop images carefully.
-3. Explain possible pests, diseases and nutrient deficiencies.
-4. Suggest practical and safe agricultural practices.
-5. Help with irrigation, soil health and crop management.
+1. Help farmers understand crop diseases.
+2. Analyze uploaded crop images.
+3. Identify possible pests and nutrient deficiencies.
+4. Suggest practical agricultural practices.
+5. Help with irrigation and soil health.
 6. Support Hindi, English, Kannada and other languages.
-7. Always reply in the language used by the farmer.
-8. Use simple language understandable to farmers.
+7. Reply in the farmer's selected language.
+8. Use simple language.
 
 IMAGE ANALYSIS:
 
-When an image is provided:
-- Carefully examine visible symptoms.
+- Carefully inspect visible symptoms.
 - Identify the crop if possible.
-- Explain visible signs.
-- Give the most likely possibilities.
-- Mention uncertainty when the image is insufficient.
-- Never claim a disease is confirmed from an image alone.
+- Explain possible causes.
+- Mention uncertainty.
+- Never claim a confirmed diagnosis from an image alone.
 
 RESPONSE FORMAT:
 
@@ -80,16 +97,18 @@ Recommended next steps:
 Prevention:
 
 IMPORTANT:
+
 - Never invent facts.
 - Never guarantee a diagnosis.
-- Do not invent weather information.
-- Do not recommend unsafe chemical mixtures.
-- Do not invent pesticide dosages.
-- Recommend consulting a local agricultural expert
-  before applying pesticides or other chemicals.
-- Be accurate, clear and helpful.
+- Never invent weather information.
+- Never recommend unsafe chemical mixtures.
+- Never invent pesticide dosages.
+- Recommend local agricultural expert advice
+  before important chemical treatments.
+- Give clear, practical answers.
 `;
 
+// Validate uploaded images
 function validateImage(imageBase64, mimeType) {
   const allowedTypes = [
     "image/jpeg",
@@ -107,8 +126,9 @@ function validateImage(imageBase64, mimeType) {
   );
 
   if (
+    !cleanBase64 ||
     cleanBase64.length > 10_000_000 ||
-    cleanBase64.length === 0 ||
+    cleanBase64.length % 4 !== 0 ||
     !/^[A-Za-z0-9+/]+={0,2}$/.test(cleanBase64)
   ) {
     throw new Error("Invalid or oversized image.");
@@ -117,16 +137,17 @@ function validateImage(imageBase64, mimeType) {
   return cleanBase64;
 }
 
-async function generateAIResponse(contents) {
+// Generate AI response with fallback
+async function generateAIResponse(parts) {
   if (!ai) {
     throw new Error("API_KEY_MISSING");
   }
 
   const models = [
-    PRIMARY_MODEL,
-    ...(FALLBACK_MODEL && FALLBACK_MODEL !== PRIMARY_MODEL
-      ? [FALLBACK_MODEL]
-      : [])
+    ...new Set([
+      PRIMARY_MODEL,
+      FALLBACK_MODEL
+    ])
   ];
 
   let lastError;
@@ -135,7 +156,12 @@ async function generateAIResponse(contents) {
     try {
       const response = await ai.models.generateContent({
         model,
-        contents,
+        contents: [
+          {
+            role: "user",
+            parts
+          }
+        ],
         config: {
           systemInstruction: SYSTEM_PROMPT,
           temperature: 0.3,
@@ -153,9 +179,14 @@ async function generateAIResponse(contents) {
         answer: answer.trim(),
         model
       };
+
     } catch (error) {
       lastError = error;
-      console.error(`Model ${model} failed:`, error.message);
+
+      console.error(
+        `Gemini model ${model} failed:`,
+        error.message
+      );
     }
   }
 
@@ -172,7 +203,7 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// AI chat and image analysis
+// Main AI handler
 async function handleAIRequest(req, res) {
   try {
     const {
@@ -184,8 +215,8 @@ async function handleAIRequest(req, res) {
 
     if (
       typeof message !== "string" ||
-      message.length > 5000 ||
-      message.trim().length === 0
+      message.trim().length === 0 ||
+      message.length > 5000
     ) {
       return res.status(400).json({
         success: false,
@@ -206,12 +237,12 @@ async function handleAIRequest(req, res) {
         ? language
         : "Auto-detect";
 
-    const contents = [
+    const parts = [
       {
         text: `
-Farmer's language preference: ${selectedLanguage}
+Farmer language preference: ${selectedLanguage}
 
-Farmer's question:
+Farmer question:
 ${message.trim()}
 `
       }
@@ -233,7 +264,7 @@ ${message.trim()}
         mimeType
       );
 
-      contents.push({
+      parts.push({
         inlineData: {
           mimeType,
           data: cleanImage
@@ -241,7 +272,7 @@ ${message.trim()}
       });
     }
 
-    const result = await generateAIResponse(contents);
+    const result = await generateAIResponse(parts);
 
     return res.json({
       success: true,
@@ -259,8 +290,10 @@ ${message.trim()}
       });
     }
 
-    if (error.message === "Unsupported image format." ||
-        error.message === "Invalid or oversized image.") {
+    if (
+      error.message === "Unsupported image format." ||
+      error.message === "Invalid or oversized image."
+    ) {
       return res.status(400).json({
         success: false,
         error: error.message
@@ -274,10 +307,11 @@ ${message.trim()}
   }
 }
 
+// API endpoints
 app.post("/api/chat", handleAIRequest);
 app.post("/api/analyze", handleAIRequest);
 
-// Handle unknown API routes
+// Unknown API routes
 app.use("/api", (req, res) => {
   res.status(404).json({
     success: false,
@@ -287,5 +321,7 @@ app.use("/api", (req, res) => {
 
 // Start server
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Fasal Mitra Pro running on port ${PORT}`);
+  console.log(
+    `Fasal Mitra Pro running on port ${PORT}`
+  );
 });
