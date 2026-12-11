@@ -1,0 +1,21 @@
+
+{
+  "name": "fasal-mitra-pro",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AI-powered multilingual agricultural assistant",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "helmet": "^8.1.0"
+  }
+}
